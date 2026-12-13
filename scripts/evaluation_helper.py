@@ -1,10 +1,26 @@
 import json
 import re
+import pandas as pd
 from decimal import Decimal
 from fractions import Fraction
-import pandas as pd
+
+def equal_fractions(prediction, reference):
+    """
+    Checks whether two answers represent the same numerical value.
+    """
+    if pd.isna(prediction) or pd.isna(reference):
+        return False
+
+    try:
+        return Fraction(prediction) == Fraction(reference)
+    except (ValueError, ZeroDivisionError):
+        return False
+
 
 def normalize_answer(value):
+    """
+    Normalizes decimal, integer or fraction answer into a consistent string.
+    """
     value = str(value).strip().replace("−", "-").replace(",", ".")
     value = re.sub(r"\s*/\s*", "/", value)
 
@@ -12,7 +28,10 @@ def normalize_answer(value):
         return None
 
     if "/" in value:
-        return str(Fraction(value))
+        try:
+            return str(Fraction(value))
+        except (ValueError, ZeroDivisionError):
+            return None
 
     number = Decimal(value)
     text = format(number, "f")
@@ -22,15 +41,37 @@ def normalize_answer(value):
 
     return "0" if number == 0 else text
 
+def normalize_statements(statements):
+    """
+    Normalizes statement capitalization and whitespace for text comparisons.
+    """
+    return (statements.astype("string").str.casefold().str.replace(r"\s+", " ", regex=True).str.strip())
 
 def extract_answer(response):
+    """
+    Extracts and normalizes the answer after the last 'Відповідь:' flag
+    or the full response when no flag is present.
+    """
     text = str(response).strip().replace("**", "").replace("`", "")
-    answers = re.findall(r"(?im)^[ \t]*Відповідь[ \t]*:[ \t]*(.*?)[ \t]*$", text)
+    flags = list(re.finditer(r"(?i)(?<!\w)відповідь[ \t]*:[ \t]*", text))
 
-    return normalize_answer(answers[-1] if answers else text)
+    if flags:
+        remaining = text[flags[-1].end():]
+        candidate = remaining.splitlines()[0] if remaining else ""
+    else:
+        candidate = text
+
+    candidate = candidate.strip()
+    candidate = re.sub(r"(?<=\d)[.!?;]$", "", candidate)
+
+    return normalize_answer(candidate)
 
 
 def error_details(row):
+    """
+    Classifies a prediction and returns the matching typical error IDs.
+    """
+
     prediction = row["predicted_answer"]
     reference = row["correct_answer"]
 
@@ -40,54 +81,23 @@ def error_details(row):
     if pd.isna(prediction):
         return "extraction_failed", []
 
-    if Fraction(prediction) == Fraction(reference):
+    if equal_fractions(prediction, reference):
         return "representation_mismatch", []
 
     errors = row["typical_errors"]
+
     if isinstance(errors, str):
         errors = json.loads(errors)
 
     matches = sorted({error["id"] for error in errors if normalize_answer(error["value"]) == prediction})
-
     return "expected_typical_error" if matches else "other_error", matches
 
-def evaluate_predictions(data):
-    results = data.copy()
-
-    results["correct_answer"] = results["answer"].map(normalize_answer)
-    results["predicted_answer"] = results["raw_output"].map(extract_answer)
-
-    results["correct_prediction"] = (results["predicted_answer"].notna() & results["predicted_answer"].eq(results["correct_answer"]))
-
-    def error_details(row):
-        prediction = row["predicted_answer"]
-        reference = row["correct_answer"]
-
-        if row["correct_prediction"]:
-            return "correct", []
-
-        if pd.isna(prediction):
-            return "extraction_failed", []
-
-        if Fraction(prediction) == Fraction(reference):
-            return "representation_mismatch", []
-
-        errors = row["typical_errors"]
-        if isinstance(errors, str):
-            errors = json.loads(errors)
-
-        matches = sorted({error["id"] for error in errors if normalize_answer(error["value"]) == prediction})
-        category = "expected_typical_error" if matches else "other_error"
-        return category, matches
-
-    details = results.apply(error_details, axis=1).tolist()
-    results["error_type"] = [category for category, _ in details]
-    results["matched_typical_errors"] = [matches for _, matches in details]
-
-    return results
-
 
 def evaluate_predictions(data):
+    """
+    Normalizes reference and predicted answers, checks correctness
+    and classifies prediction errors.
+    """
     results = data.copy()
 
     results["correct_answer"] = results["answer"].map(normalize_answer)
@@ -95,13 +105,18 @@ def evaluate_predictions(data):
 
     if results["correct_answer"].isna().any():
         raise ValueError("Some reference answers could not be normalized")
-
+    
     results["correct_prediction"] = (results["predicted_answer"].notna() & results["predicted_answer"].eq(results["correct_answer"]))
+    results["numerically_correct"] = [equal_fractions(prediction, reference) for prediction, reference in zip(results["predicted_answer"], results["correct_answer"])]
     results[["error_type", "matched_typical_errors"]] = results.apply(error_details, axis=1, result_type="expand")
 
     return results
 
 def accuracy_summary(data, group_by=("model", "strategy")):
+    """
+    Summarizes problem counts, correct predictions 
+    and percentage accuracy for each group.
+    """
     summary = (data.groupby(list(group_by)).agg(
         n_problems=("correct_prediction", "size"),
         n_correct=("correct_prediction", "sum"),

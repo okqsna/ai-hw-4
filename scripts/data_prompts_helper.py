@@ -3,6 +3,9 @@ from sklearn.model_selection import train_test_split
 from scripts.evaluation_helper import evaluate_predictions
 
 def teacher_prompt(statement):
+    """
+    Prompt formation helper for Qwen-3-4b.
+    """
     return ("Розв'яжи задачу українською. "
         "Стисло поясни розв'язання та покажи потрібні обчислення.\n"
         "Заверши окремим рядком: Відповідь: <число>\n"
