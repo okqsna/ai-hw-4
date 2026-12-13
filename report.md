@@ -1,13 +1,17 @@
 ---
-title: Homework 1 -- Your Title Here
-author: John Doe
+title: Homework 4 -- Your Title Here
+author: Oksana Moskviak
 course: Artificial Intelligence · UCU
-date: 2026-10-12
+date: 2026-13-12
 ---
 
 ## Introduction
+In this homework, we explored methods for making a small open LLM solve Ukrainian 5th-grade math problems. The problems cover 29 skills, including arithmetic with natural numbers, decimals, and fractions, divisibility, GCD and others.
 
-Write your report here using regular **Markdown**. This text is an example — replace it.
+## EDA
+I checked overall data quality, including skill coverage, statement length, and answer formats. I found no missing values, blank rows, or duplicated training rows. I also found no shared IDs or matching statements between the training and test sets, even after normalizing case and whitespace.
+
+Skill coverage is uneven, so for later training I used skill-based stratification when creating the validation split to preserve their proportions. Statements are short, 8.26 words on average, with a max of 28 words. Answers are mostly integers (89.52%), with only 8.91% of decimals and 1.57% of fractions. 
 
 ## Method
 
